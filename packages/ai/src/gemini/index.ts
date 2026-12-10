@@ -177,9 +177,13 @@ export class WrappedModels {
 
         // chunkText skips thought parts, so read thought summaries from the
         // first candidate's parts (the candidate chunkText reads). Gemini
-        // streams thoughts before the answer, so record them first.
+        // streams thoughts before the answer, so record them first. The first
+        // thought starts the time to first token, as reasoning does elsewhere.
         for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
           if (part.thought === true && part.text) {
+            if (firstTokenTime === undefined) {
+              firstTokenTime = Date.now()
+            }
             appendStreamedText(accumulatedContent, 'reasoning', part.text)
           }
         }
