@@ -1,0 +1,63 @@
+name: fork-proof
+
+# Fork-only proof runner. Never sent upstream.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: commit sha to test
+        required: true
+      only:
+        description: test files to run ten times instead of the suite (paths under packages/ai)
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  ai:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - run: git log -1 --format='tested %H %s'
+      - uses: ./.github/actions/setup
+        with:
+          build: false
+      - run: pnpm turbo run build --filter=@posthog/ai
+      - name: unit tests of @posthog/ai
+        if: inputs.only == ''
+        run: pnpm --filter @posthog/ai test:unit
+      - name: probe
+        if: inputs.only != ''
+        working-directory: packages/ai
+        run: pnpm exec vitest run tests/probe.test.ts --coverage.enabled=false && cat /tmp/probe.txt
+      - name: ten times
+        if: inputs.only != ''
+        working-directory: packages/ai
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          fails=0
+          for i in $(seq 10); do pnpm exec vitest run $ONLY --coverage.enabled=false > run.log 2>&1 || fails=$((fails+1)); grep -E 'Tests ' run.log; done
+          echo "failed runs: $fails of 10"
+  checks:
+    if: inputs.only == ''
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          fetch-depth: 0
+      - run: git log -1 --format='tested %H %s'
+      - uses: ./.github/actions/setup
+        with:
+          build: false
+      - run: pnpm format
+      - run: pnpm --filter @posthog/ai lint
+      - run: pnpm turbo run check-types --filter=@posthog/ai
+      - run: pnpm exec coherence spec --check
+        continue-on-error: true
